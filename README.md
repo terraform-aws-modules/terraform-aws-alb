@@ -329,6 +329,31 @@ module "nlb" {
 }
 ```
 
+## TLS security policy
+
+HTTPS and TLS listeners that do not set `ssl_policy` use `ELBSecurityPolicy-TLS13-1-3-2021-06`, which offers only classical key exchange. To offer hybrid post-quantum (ML-KEM) key exchange, set `ssl_policy` to one of the policies with `PQ` in the name, such as `ELBSecurityPolicy-TLS13-1-3-PQ-2025-09`. These policies still support classical key exchange for clients without ML-KEM support. See the AWS documentation for [Application Load Balancers](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html) and [Network Load Balancers](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/describe-ssl-policies.html).
+
+```hcl
+module "alb" {
+  source = "terraform-aws-modules/alb/aws"
+
+  listeners = {
+    https = {
+      port            = 443
+      protocol        = "HTTPS"
+      ssl_policy      = "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"
+      certificate_arn = "arn:aws:iam::123456789012:server-certificate/test_cert-123456789012"
+
+      forward = {
+        target_group_key = "ex-instance"
+      }
+    }
+  }
+
+  # ... omitted
+}
+```
+
 ## Conditional creation
 
 The following values are provided to toggle on/off creation of the associated resources as desired:
