@@ -526,10 +526,6 @@ module "alb_disabled" {
   source = "../../"
 
   create = false
-
-  # Disabling the load balancer also skips the web ACL association.
-  associate_web_acl = true
-  web_acl_arn       = "arn:aws:wafv2:${local.region}:123456789012:regional/webacl/example/11111111-2222-3333-4444-555555555555"
 }
 
 ################################################################################
