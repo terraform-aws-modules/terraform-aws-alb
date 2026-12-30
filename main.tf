@@ -907,7 +907,7 @@ resource "aws_route53_record" "this" {
 ################################################################################
 
 resource "aws_wafv2_web_acl_association" "this" {
-  count = var.associate_web_acl ? 1 : 0
+  count = local.create && var.associate_web_acl ? 1 : 0
 
   region = var.region
 
