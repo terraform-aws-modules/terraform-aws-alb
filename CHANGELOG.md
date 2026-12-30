@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [10.5.2](https://github.com/terraform-aws-modules/terraform-aws-alb/compare/v10.5.1...v10.5.2) (2026-12-30)
+
+### Bug Fixes
+
+* Skip the web ACL association when the load balancer is disabled ([#446](https://github.com/terraform-aws-modules/terraform-aws-alb/issues/446)) ([0a0dc8a](https://github.com/terraform-aws-modules/terraform-aws-alb/commit/0a0dc8aef6032d29de1711fcba069cb044b2906d))
+
 ## [10.5.1](https://github.com/terraform-aws-modules/terraform-aws-alb/compare/v10.5.0...v10.5.1) (2026-08-26)
 
 ### Bug Fixes
