@@ -21,13 +21,32 @@ variable "tags" {
 ################################################################################
 
 variable "access_logs" {
-  description = "Map containing access logging configuration for load balancer"
+  description = "Map containing access logging configuration for load balancer. Logs can be delivered to an S3 bucket, CloudWatch Logs, or both"
   type = object({
-    bucket  = string
-    enabled = optional(bool, true)
-    prefix  = optional(string)
+    bucket                      = optional(string)
+    enabled                     = optional(bool, true)
+    prefix                      = optional(string)
+    create_log_group            = optional(bool, false)
+    log_group_arn               = optional(string)
+    log_group_retention_in_days = optional(number, 30)
+    log_group_kms_key_id        = optional(string)
   })
   default = null
+
+  validation {
+    condition     = try(!coalesce(var.access_logs.enabled, true) || var.access_logs.bucket != null || coalesce(var.access_logs.create_log_group, false) || var.access_logs.log_group_arn != null, true)
+    error_message = "When access logs are enabled, one of `bucket` (S3), `create_log_group`, or `log_group_arn` (CloudWatch Logs) must be set."
+  }
+
+  validation {
+    condition     = try(var.access_logs.bucket != null || var.access_logs.prefix == null, true)
+    error_message = "`prefix` is only valid when delivering access logs to an S3 `bucket`."
+  }
+
+  validation {
+    condition     = try(!(coalesce(var.access_logs.create_log_group, false) && var.access_logs.log_group_arn != null), true)
+    error_message = "Only one of `create_log_group` or `log_group_arn` may be set."
+  }
 }
 
 variable "client_keep_alive" {
@@ -37,13 +56,32 @@ variable "client_keep_alive" {
 }
 
 variable "connection_logs" {
-  description = "Map containing access logging configuration for load balancer"
+  description = "Map containing connection logging configuration for load balancer. Logs can be delivered to an S3 bucket, CloudWatch Logs, or both"
   type = object({
-    bucket  = string
-    enabled = optional(bool, true)
-    prefix  = optional(string)
+    bucket                      = optional(string)
+    enabled                     = optional(bool, true)
+    prefix                      = optional(string)
+    create_log_group            = optional(bool, false)
+    log_group_arn               = optional(string)
+    log_group_retention_in_days = optional(number, 30)
+    log_group_kms_key_id        = optional(string)
   })
   default = null
+
+  validation {
+    condition     = try(!coalesce(var.connection_logs.enabled, true) || var.connection_logs.bucket != null || coalesce(var.connection_logs.create_log_group, false) || var.connection_logs.log_group_arn != null, true)
+    error_message = "When connection logs are enabled, one of `bucket` (S3), `create_log_group`, or `log_group_arn` (CloudWatch Logs) must be set."
+  }
+
+  validation {
+    condition     = try(var.connection_logs.bucket != null || var.connection_logs.prefix == null, true)
+    error_message = "`prefix` is only valid when delivering connection logs to an S3 `bucket`."
+  }
+
+  validation {
+    condition     = try(!(coalesce(var.connection_logs.create_log_group, false) && var.connection_logs.log_group_arn != null), true)
+    error_message = "Only one of `create_log_group` or `log_group_arn` may be set."
+  }
 }
 
 variable "customer_owned_ipv4_pool" {
@@ -119,13 +157,32 @@ variable "enforce_security_group_inbound_rules_on_private_link_traffic" {
 }
 
 variable "health_check_logs" {
-  description = "Map containing health check logging configuration for application load balancers"
+  description = "Map containing health check logging configuration for application load balancers. Logs can be delivered to an S3 bucket, CloudWatch Logs, or both"
   type = object({
-    bucket  = string
-    enabled = optional(bool, true)
-    prefix  = optional(string)
+    bucket                      = optional(string)
+    enabled                     = optional(bool, true)
+    prefix                      = optional(string)
+    create_log_group            = optional(bool, false)
+    log_group_arn               = optional(string)
+    log_group_retention_in_days = optional(number, 30)
+    log_group_kms_key_id        = optional(string)
   })
   default = null
+
+  validation {
+    condition     = try(!coalesce(var.health_check_logs.enabled, true) || var.health_check_logs.bucket != null || coalesce(var.health_check_logs.create_log_group, false) || var.health_check_logs.log_group_arn != null, true)
+    error_message = "When health check logs are enabled, one of `bucket` (S3), `create_log_group`, or `log_group_arn` (CloudWatch Logs) must be set."
+  }
+
+  validation {
+    condition     = try(var.health_check_logs.bucket != null || var.health_check_logs.prefix == null, true)
+    error_message = "`prefix` is only valid when delivering health check logs to an S3 `bucket`."
+  }
+
+  validation {
+    condition     = try(!(coalesce(var.health_check_logs.create_log_group, false) && var.health_check_logs.log_group_arn != null), true)
+    error_message = "Only one of `create_log_group` or `log_group_arn` may be set."
+  }
 }
 
 variable "idle_timeout" {

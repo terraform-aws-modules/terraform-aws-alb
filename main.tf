@@ -1,9 +1,52 @@
+data "aws_caller_identity" "current" {
+  count = local.create ? 1 : 0
+}
+
 data "aws_partition" "current" {
+  count = local.create ? 1 : 0
+}
+
+data "aws_region" "current" {
   count = local.create ? 1 : 0
 }
 
 locals {
   create = var.create && var.putin_khuylo
+
+  load_balancer_type = coalesce(var.load_balancer_type, "application")
+
+  # CloudWatch Logs vended log delivery for the load balancer log types.
+  # A delivery is only created when logs are enabled and a CloudWatch Logs
+  # destination has been requested, either by creating a log group or by
+  # supplying the ARN of an existing one.
+  log_deliveries = {
+    for k, v in {
+      access = {
+        enabled           = try(coalesce(var.access_logs.enabled, true), false)
+        create_log_group  = try(coalesce(var.access_logs.create_log_group, false), false)
+        log_group_arn     = try(var.access_logs.log_group_arn, null)
+        retention_in_days = try(var.access_logs.log_group_retention_in_days, null)
+        kms_key_id        = try(var.access_logs.log_group_kms_key_id, null)
+        log_type          = local.load_balancer_type == "network" ? "NLB_ACCESS_LOGS" : "ALB_ACCESS_LOGS"
+      }
+      connection = {
+        enabled           = try(coalesce(var.connection_logs.enabled, true), false)
+        create_log_group  = try(coalesce(var.connection_logs.create_log_group, false), false)
+        log_group_arn     = try(var.connection_logs.log_group_arn, null)
+        retention_in_days = try(var.connection_logs.log_group_retention_in_days, null)
+        kms_key_id        = try(var.connection_logs.log_group_kms_key_id, null)
+        log_type          = "ALB_CONNECTION_LOGS"
+      }
+      health_check = {
+        enabled           = try(coalesce(var.health_check_logs.enabled, true), false)
+        create_log_group  = try(coalesce(var.health_check_logs.create_log_group, false), false)
+        log_group_arn     = try(var.health_check_logs.log_group_arn, null)
+        retention_in_days = try(var.health_check_logs.log_group_retention_in_days, null)
+        kms_key_id        = try(var.health_check_logs.log_group_kms_key_id, null)
+        log_type          = "ALB_HEALTH_CHECK_LOGS"
+      }
+    } : k => v if local.create && v.enabled && (v.create_log_group || v.log_group_arn != null)
+  }
 }
 
 ################################################################################
@@ -16,7 +59,7 @@ resource "aws_lb" "this" {
   region = var.region
 
   dynamic "access_logs" {
-    for_each = var.access_logs != null ? [var.access_logs] : []
+    for_each = try(var.access_logs.bucket, null) != null ? [var.access_logs] : []
 
     content {
       bucket  = access_logs.value.bucket
@@ -28,7 +71,7 @@ resource "aws_lb" "this" {
   client_keep_alive = var.client_keep_alive
 
   dynamic "connection_logs" {
-    for_each = var.connection_logs != null ? [var.connection_logs] : []
+    for_each = try(var.connection_logs.bucket, null) != null ? [var.connection_logs] : []
 
     content {
       bucket  = connection_logs.value.bucket
@@ -54,7 +97,7 @@ resource "aws_lb" "this" {
   ip_address_type                                              = var.ip_address_type
 
   dynamic "health_check_logs" {
-    for_each = var.health_check_logs != null ? [var.health_check_logs] : []
+    for_each = try(var.health_check_logs.bucket, null) != null ? [var.health_check_logs] : []
     content {
       bucket  = health_check_logs.value.bucket
       enabled = health_check_logs.value.enabled
@@ -115,6 +158,115 @@ resource "aws_lb" "this" {
       tags["elasticbeanstalk:shared-elb-environment-count"]
     ]
   }
+}
+
+################################################################################
+# CloudWatch Logs Delivery (vended logs)
+################################################################################
+
+resource "aws_cloudwatch_log_group" "this" {
+  for_each = { for k, v in local.log_deliveries : k => v if v.create_log_group }
+
+  region            = var.region
+  name              = "${aws_lb.this[0].name}-${each.key}"
+  retention_in_days = each.value.retention_in_days
+  kms_key_id        = each.value.kms_key_id
+
+  tags = var.tags
+}
+
+resource "aws_cloudwatch_log_delivery_source" "this" {
+  for_each = local.log_deliveries
+
+  region       = var.region
+  name         = "${aws_lb.this[0].name}-${each.key}"
+  log_type     = each.value.log_type
+  resource_arn = aws_lb.this[0].arn
+
+  depends_on = [aws_cloudwatch_log_group.this]
+}
+
+resource "aws_cloudwatch_log_delivery_destination" "this" {
+  for_each = local.log_deliveries
+
+  region        = var.region
+  name          = "${aws_lb.this[0].name}-${each.key}"
+  output_format = "json"
+
+  delivery_destination_configuration {
+    destination_resource_arn = coalesce(
+      try(aws_cloudwatch_log_group.this[each.key].arn, null),
+      each.value.log_group_arn
+    )
+  }
+}
+
+locals {
+  # ARNs of the CloudWatch Logs destinations the load balancer delivers to,
+  # whether they are created here or supplied by the caller.
+  log_delivery_destination_arns = distinct([
+    for k, v in local.log_deliveries :
+    coalesce(try(aws_cloudwatch_log_group.this[k].arn, null), v.log_group_arn)
+  ])
+}
+
+data "aws_iam_policy_document" "log_delivery" {
+  count = length(local.log_deliveries) > 0 ? 1 : 0
+
+  statement {
+    sid = "AWSLogDeliveryWrite"
+
+    principals {
+      type        = "Service"
+      identifiers = ["delivery.logs.amazonaws.com"]
+    }
+
+    actions = [
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+    ]
+
+    resources = [for arn in local.log_delivery_destination_arns : "${arn}:log-stream:*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current[0].account_id]
+    }
+
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:${data.aws_partition.current[0].partition}:logs:${coalesce(var.region, data.aws_region.current[0].region)}:${data.aws_caller_identity.current[0].account_id}:*"]
+    }
+  }
+}
+
+# CloudWatch Logs allows a maximum of 10 account scoped resource policies per
+# Region per account, and this quota cannot be raised, so a single policy covers
+# every log type delivered by this load balancer rather than one policy per log
+# type. See https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/cloudwatch_limits_cwl.html
+# Practically, this bounds the number of load balancers per account and Region
+# that deliver logs to CloudWatch Logs to 10, shared with any other resource
+# policies in the account (Route 53, EventBridge, VPC flow logs, etc.)
+resource "aws_cloudwatch_log_resource_policy" "this" {
+  count = length(local.log_deliveries) > 0 ? 1 : 0
+
+  region          = var.region
+  policy_name     = "${aws_lb.this[0].name}-log-delivery"
+  policy_document = data.aws_iam_policy_document.log_delivery[0].json
+
+  depends_on = [aws_cloudwatch_log_delivery_destination.this]
+}
+
+resource "aws_cloudwatch_log_delivery" "this" {
+  for_each = local.log_deliveries
+
+  region                   = var.region
+  delivery_source_name     = aws_cloudwatch_log_delivery_source.this[each.key].name
+  delivery_destination_arn = aws_cloudwatch_log_delivery_destination.this[each.key].arn
+
+  depends_on = [aws_cloudwatch_log_resource_policy.this]
 }
 
 ################################################################################
